@@ -1,6 +1,5 @@
 package org.example;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -8,9 +7,34 @@ import net.dv8tion.jda.api.interactions.components.buttons.Button;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 
 public class CommandListener extends ListenerAdapter {
+
+    private final List<String[]> flashcards = new ArrayList<>();
+
+    public CommandListener() {
+        try {
+            File file = new File("src/main/resources/anki.txt");
+            List<String> lines = Files.readAllLines(file.toPath());
+
+            for (String line : lines) {
+                if (line.startsWith("#") || line.trim().isEmpty()) continue;
+
+                String[] parts = line.split("\t");
+                if (parts.length >= 2) {
+                    flashcards.add(new String[]{parts[0], parts[1]});
+                }
+            }
+            System.out.println("✅ Loaded " + flashcards.size() + " flashcards from Anki!");
+        } catch (Exception e) {
+            System.out.println("❌ Failed to load flashcards!");
+            e.printStackTrace();
+        }
+    }
 
     @Override
     public void onMessageReceived(@NotNull MessageReceivedEvent event) {
@@ -18,37 +42,21 @@ public class CommandListener extends ListenerAdapter {
 
         String messageContent = event.getMessage().getContentDisplay();
 
-        if (messageContent.equalsIgnoreCase("!ping")) {
-            event.getChannel().sendMessage("Pong! Active connection.").queue();
-        }
-
         if (messageContent.equalsIgnoreCase("!quiz")) {
-            try {
-                ObjectMapper mapper = new ObjectMapper();
-                File jsonFile = new File("src/main/resources/questions.json");
-                JsonNode questionsArray = mapper.readTree(jsonFile);
-
-                // 2. Pick a random question
-                int randomIndex = new Random().nextInt(questionsArray.size());
-                JsonNode randomQuestion = questionsArray.get(randomIndex);
-
-                // 3. Extract text and correct answer
-                String questionText = randomQuestion.get("text").asText();
-                String correctAnswer = randomQuestion.get("correct").asText();
-
-                // 4. Send the message with buttons, embedding the correct answer in the ID
-                event.getChannel().sendMessage(questionText)
-                        .addActionRow(
-                                Button.primary("ans_A_" + correctAnswer, "A"),
-                                Button.primary("ans_B_" + correctAnswer, "B"),
-                                Button.primary("ans_C_" + correctAnswer, "C"),
-                                Button.primary("ans_D_" + correctAnswer, "D")
-                        ).queue();
-
-            } catch (Exception e) {
-                event.getChannel().sendMessage("An error occurred while reading the database!").queue();
-                e.printStackTrace();
+            if (flashcards.isEmpty()) {
+                event.getChannel().sendMessage("The flashcard database is empty!").queue();
+                return;
             }
+
+            int randomIndex = new Random().nextInt(flashcards.size());
+            String[] card = flashcards.get(randomIndex);
+
+            String questionText = card[0].replace("[...]", "________");
+
+            event.getChannel().sendMessage("**CCNA Flashcard:**\n" + questionText)
+                    .addActionRow(
+                            Button.primary("flashcard_" + randomIndex, "👀 Show Answer")
+                    ).queue();
         }
     }
 
@@ -56,18 +64,12 @@ public class CommandListener extends ListenerAdapter {
     public void onButtonInteraction(@NotNull ButtonInteractionEvent event) {
         String buttonId = event.getComponentId();
 
-        if (buttonId.startsWith("ans_")) {
-            // Split the ID into parts: ["ans", "pressedLetter", "correctLetter"]
+        if (buttonId.startsWith("flashcard_")) {
             String[] parts = buttonId.split("_");
-            String pressedLetter = parts[1];
-            String correctLetter = parts[2];
+            int index = Integer.parseInt(parts[1]);
 
-            // Check if the answer is correct
-            if (pressedLetter.equals(correctLetter)) {
-                event.reply("✅ **Correct!**").queue();
-            } else {
-                event.reply("❌ **Incorrect!** The correct answer was **" + correctLetter + "**.").queue();
-            }
+            String answerText = flashcards.get(index)[1];
+            event.reply("**Answer:** " + answerText).setEphemeral(true).queue();
         }
     }
 }
